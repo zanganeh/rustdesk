@@ -872,7 +872,13 @@ impl<T: InvokeUiSession> Session<T> {
         msg_out.set_misc(misc);
         self.send(Data::Message(msg_out));
 
-        if !use_texture_render() {
+        // `set` replaces everything the peer is capturing, so with several windows it
+        // would also stop the displays the other windows are showing.
+        #[cfg(feature = "flutter")]
+        let is_multi_ui_session = self.is_multi_ui_session();
+        #[cfg(not(feature = "flutter"))]
+        let is_multi_ui_session = false;
+        if !use_texture_render() && !is_multi_ui_session {
             self.capture_displays(vec![], vec![], vec![display]);
         }
     }

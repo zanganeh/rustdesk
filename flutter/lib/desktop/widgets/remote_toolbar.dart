@@ -1784,6 +1784,7 @@ class _DisplayMenuState extends State<_DisplayMenu> {
         if (ffi.connType == ConnType.defaultConn) cursorToggles(),
         Divider(),
         toggles(),
+        if (ffi.connType == ConnType.defaultConn) arrangeDisplays(),
       ];
       // privacy mode
       final privacyModeState = PrivacyModeState.find(id);
@@ -2028,6 +2029,20 @@ class _DisplayMenuState extends State<_DisplayMenu> {
                 .toList(),
           ]);
         });
+  }
+
+  arrangeDisplays() {
+    if (isWeb || !pi.isSupportMultiDisplay || pi.displays.length <= 1) {
+      return Offstage();
+    }
+    return futureBuilder(
+        future: getScreenRectList(),
+        hasData: (data) => (data as List<Rect>).length <= 1
+            ? Offstage()
+            : MenuButton(
+                onPressed: () => showDisplayLayoutDialog(ffi),
+                ffi: ffi,
+                child: Text(translate('Arrange displays'))));
   }
 
   toggles() {

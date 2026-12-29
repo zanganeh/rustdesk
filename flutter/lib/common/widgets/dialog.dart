@@ -13,6 +13,7 @@ import 'package:flutter_hbb/models/peer_tab_model.dart';
 import 'package:flutter_hbb/models/state_model.dart';
 import 'package:get/get.dart';
 import 'package:qr_flutter/qr_flutter.dart';
+import 'package:flutter_hbb/utils/display_layout.dart';
 import 'package:flutter_hbb/utils/http_service.dart' as http;
 
 import '../../common.dart';
@@ -67,6 +68,76 @@ class RegexValidationRule extends ValidationRule {
   bool validate(String value) {
     return value.isNotEmpty ? value.contains(_regex) : false;
   }
+}
+
+/// Chooses which remote display each local screen shows when all local screens
+/// are used for the session. Applied on the next connection.
+void showDisplayLayoutDialog(FFI ffi) async {
+  final sessionId = ffi.sessionId;
+  final screens = await getScreenRectList();
+  final displays = ffi.ffiModel.pi.displays.toList();
+  if (screens.length <= 1 || displays.length <= 1) return;
+  final keys = screenKeysOf(screens);
+  final raw = await bind.sessionGetFlutterOption(
+          sessionId: sessionId, k: kPeerOptionDisplayLayouts) ??
+      '';
+  var layout = loadDisplayLayout(raw, keys, displays.length);
+
+  ffi.dialogManager.show((setState, close, context) {
+    submit() async {
+      await bind.sessionSetFlutterOption(
+          sessionId: sessionId,
+          k: kPeerOptionDisplayLayouts,
+          v: saveDisplayLayout(raw, keys, layout));
+      await bind.sessionSetUseAllMyDisplaysForTheRemoteSession(
+          sessionId: sessionId, value: 'Y');
+      close();
+    }
+
+    final canSave = displayAssignments(layout).isNotEmpty;
+    return CustomAlertDialog(
+      title: Text(translate('Arrange displays')),
+      content: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(translate('arrange_displays_tip')),
+          const SizedBox(height: 12.0),
+          for (var i = 0; i < screens.length; i++)
+            Row(
+              children: [
+                Expanded(
+                  child: Text('${translate('My screen')} ${i + 1} '
+                      '(${screens[i].width.round()}x${screens[i].height.round()})'),
+                ),
+                DropdownButton<int>(
+                  value: layout[i],
+                  items: [
+                    DropdownMenuItem(
+                        value: kNoRemoteDisplay,
+                        child: Text(translate('Leave free'))),
+                    for (var d = 0; d < displays.length; d++)
+                      DropdownMenuItem(
+                          value: d,
+                          child: Text('${translate('Remote display')} ${d + 1} '
+                              '(${displays[d].width}x${displays[d].height})')),
+                  ],
+                  onChanged: (d) {
+                    if (d == null) return;
+                    setState(() => layout = assignDisplay(layout, i, d));
+                  },
+                ),
+              ],
+            ),
+        ],
+      ),
+      actions: [
+        dialogButton('Cancel', onPressed: close, isOutline: true),
+        dialogButton('OK', onPressed: canSave ? submit : null),
+      ],
+      onSubmit: canSave ? submit : null,
+      onCancel: close,
+    );
+  });
 }
 
 void changeIdDialog() {

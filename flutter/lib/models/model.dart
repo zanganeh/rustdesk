@@ -43,6 +43,7 @@ import '../utils/image.dart' as img;
 import '../common/widgets/dialog.dart';
 import 'input_model.dart';
 import 'platform_model.dart';
+import 'package:flutter_hbb/utils/display_layout.dart';
 import 'package:flutter_hbb/utils/scale.dart';
 
 import 'package:flutter_hbb/generated_bridge.dart'
@@ -125,6 +126,8 @@ class FfiModel with ChangeNotifier {
   bool _androidDocumentPickerActive = false;
   bool _androidDocumentPickerInterruptedConnection = false;
   bool _viewOnly = false;
+  // Opened by another window of the same session to show one of its displays.
+  bool isMonitorWindow = false;
   bool _showMyCursor = false;
   WeakReference<FFI> parent;
   late final SessionID sessionId;
@@ -1546,6 +1549,12 @@ class FfiModel with ChangeNotifier {
   }
 
   tryUseAllMyDisplaysForTheRemoteSession(String peerId) async {
+    // A reconnect notifies every window of the session. Only the window that
+    // started the session places the others.
+    if (isMonitorWindow) {
+      return;
+    }
+
     if (bind.sessionGetUseAllMyDisplaysForTheRemoteSession(
             sessionId: sessionId) !=
         'Y') {
@@ -1561,31 +1570,27 @@ class FfiModel with ChangeNotifier {
       return;
     }
 
-    // to-do: peer currentDisplay is the primary display, but the primary display may not be the first display.
-    // local primary display also may not be the first display.
-    //
-    // 0 is assumed to be the primary display here, for now.
+    final screenKeys = screenKeysOf(screenRectList);
+    final assignments = displayAssignments(loadDisplayLayout(
+        await bind.sessionGetFlutterOption(
+                sessionId: sessionId, k: kPeerOptionDisplayLayouts) ??
+            '',
+        screenKeys,
+        _pi.displays.length));
 
-    // move to the first display and set fullscreen
+    // Show the first assignment in this window and set fullscreen.
+    final first = assignments.first;
     bind.sessionSwitchDisplay(
       isDesktop: isDesktop,
       sessionId: sessionId,
-      value: Int32List.fromList([0]),
+      value: Int32List.fromList([first.display]),
     );
-    _pi.currentDisplay = 0;
-    try {
-      CurrentDisplayState.find(peerId).value = _pi.currentDisplay;
-    } catch (e) {
-      //
-    }
-    await tryMoveToScreenAndSetFullscreen(screenRectList[0]);
+    switchToNewDisplay(first.display, sessionId, peerId);
+    await tryMoveToScreenAndSetFullscreen(screenRectList[first.screen]);
 
-    final length = _pi.displays.length < screenRectList.length
-        ? _pi.displays.length
-        : screenRectList.length;
-    for (var i = 1; i < length; i++) {
-      openMonitorInNewTabOrWindow(i, peerId, _pi,
-          screenRect: screenRectList[i]);
+    for (final a in assignments.skip(1)) {
+      openMonitorInNewTabOrWindow(a.display, peerId, _pi,
+          screenRect: screenRectList[a.screen]);
     }
   }
 
@@ -4165,6 +4170,7 @@ class FFI {
     }
 
     final isNewPeer = tabWindowId == null;
+    ffiModel.isMonitorWindow = !isNewPeer && display != null;
     // If tabWindowId != null, this session is a "tab -> window" one.
     // Else this session is a new one.
     if (isNewPeer) {

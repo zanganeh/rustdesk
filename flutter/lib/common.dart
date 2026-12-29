@@ -15,6 +15,7 @@ import 'package:flutter_hbb/main.dart';
 import 'package:flutter_hbb/models/peer_model.dart';
 import 'package:flutter_hbb/models/peer_tab_model.dart';
 import 'package:flutter_hbb/models/state_model.dart';
+import 'package:flutter_hbb/utils/display_layout.dart';
 import 'package:flutter_hbb/utils/multi_window_manager.dart';
 import 'package:flutter_hbb/utils/platform_channel.dart';
 import 'package:flutter_svg/flutter_svg.dart';
@@ -3424,6 +3425,9 @@ Future<List<Rect>> getScreenRectList() async {
       ? await getScreenListWayland()
       : await getScreenListNotWayland();
 }
+
+List<String> screenKeysOf(List<Rect> screens) =>
+    screens.map((r) => screenKey(r.left, r.top, r.right, r.bottom)).toList();
 
 openMonitorInTheSameTab(int i, FFI ffi, PeerInfo pi,
     {bool updateCursorPos = true, bool recordSelection = true}) {
