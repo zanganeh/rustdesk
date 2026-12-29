@@ -38,10 +38,12 @@ descriptor.sizeInMillimeters = CGSize(width: 600, height: 340)
 descriptor.productID = 0x1234
 descriptor.vendorID = 0x3456
 descriptor.serialNum = 1
-let display = CGVirtualDisplay(descriptor: descriptor)
+guard let display = CGVirtualDisplay(descriptor: descriptor) else {
+  fail("could not create the second screen")
+}
 let settings = CGVirtualDisplaySettings()
 settings.hiDPI = 0
-settings.modes = [CGVirtualDisplayMode(width: 2560, height: 1440, refreshRate: 60)]
+settings.modes = [CGVirtualDisplayMode(width: 2560, height: 1440, refreshRate: 60)!]
 guard display.apply(settings) else { fail("could not create the second screen") }
 pump(3)
 guard NSScreen.screens.count >= 2 else { fail("the second screen did not appear") }
@@ -53,27 +55,50 @@ if CGDisplayBounds(display.displayID).height == height {
 let focus = makeWindow()
 let second = NSScreen.screens.first { displayID($0) == display.displayID }!
 focus.setFrameOrigin(NSPoint(x: second.frame.midX, y: second.frame.midY))
-focus.makeKeyAndOrderFront(nil)
-app.activate(ignoringOtherApps: true)
-pump(2)
+func focusSecondScreen() {
+  focus.makeKeyAndOrderFront(nil)
+  app.activate(ignoringOtherApps: true)
+  pump(2)
+  if displayID(NSScreen.main) != display.displayID {
+    fail("could not focus the second screen, so this test proves nothing")
+  }
+}
+focusSecondScreen()
 print("screens:", NSScreen.screens.map { $0.frame })
-print("focus is on the second screen:", displayID(NSScreen.main) == display.displayID)
 
-for id in [primary, display.displayID] {
-  // The same input as tryMoveToScreenAndSetFullscreen in common.dart.
-  let bounds = CGDisplayBounds(id)
-  var rect = NSRect(x: bounds.minX + 30, y: bounds.minY + 30, width: 600, height: 400)
-  // The same conversion as "setFrame" in FlutterMultiWindowPlugin.swift.
-  rect.topLeft.x = rect.origin.x
-  rect.topLeft.y = rect.origin.y
-
+func place(_ rect: NSRect) -> NSWindow {
   let window = makeWindow()
   window.setFrame(rect, display: false, animate: true)
   window.makeKeyAndOrderFront(nil)
   pump(1)
-  let expectedY = height - (bounds.minY + 30) - 400
-  print("display \(id): asked for y=\(rect.origin.y), correct y=\(expectedY), window \(window.frame)")
-  if rect.origin.y != expectedY { fail("wrong coordinates") }
-  if displayID(window.screen) != id { fail("the window is on another screen") }
+  return window
 }
-print("PASS")
+
+var ok = true
+for (name, id) in [("menu bar screen", primary), ("second screen", display.displayID)] {
+  // The same input as tryMoveToScreenAndSetFullscreen in common.dart.
+  let bounds = CGDisplayBounds(id)
+  let asked = NSRect(x: bounds.minX + 30, y: bounds.minY + 30, width: 600, height: 400)
+
+  // RustDesk 1.5.5, for comparison only.
+  focusSecondScreen()
+  var old = asked
+  old.origin.y = NSScreen.main!.frame.height - asked.minY - asked.height
+  let oldWindow = place(old)
+  print("\(name), old code: asked y=\(old.minY), got \(oldWindow.frame), right screen: \(displayID(oldWindow.screen) == id)")
+  oldWindow.close()
+
+  // The same conversion as "setFrame" in FlutterMultiWindowPlugin.swift.
+  focusSecondScreen()
+  var rect = asked
+  rect.topLeft.x = rect.origin.x
+  rect.topLeft.y = rect.origin.y
+  let window = place(rect)
+  let onScreen = displayID(window.screen) == id
+  let exact = rect.minY == height - asked.minY - asked.height && window.frame == rect
+  print("\(name), new code: asked y=\(rect.minY), got \(window.frame), right screen: \(onScreen), exact: \(exact)")
+  ok = ok && onScreen && exact
+  window.close()
+}
+print(ok ? "PASS" : "FAIL")
+exit(ok ? 0 : 1)
