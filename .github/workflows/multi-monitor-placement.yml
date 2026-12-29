@@ -1,0 +1,29 @@
+# Checks on a real Mac, with a simulated second screen, that windows open on the
+# screen they were asked for.
+name: Window placement test
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - multi-monitor-layout
+
+permissions:
+  contents: read
+
+jobs:
+  window-placement:
+    name: two screens (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-26, macos-26-intel]
+    steps:
+      - name: Checkout source code
+        uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
+        with:
+          persist-credentials: false
+      - name: Place windows with the plugin's code
+        run: flutter/test/macos_placement/run.sh

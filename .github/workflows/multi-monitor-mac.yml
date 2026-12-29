@@ -7,6 +7,9 @@ on:
   push:
     branches:
       - multi-monitor-layout
+    paths-ignore:
+      - '.github/**'
+      - 'flutter/test/macos_placement/**'
 
 permissions:
   contents: read
@@ -67,18 +70,6 @@ env:
   SIGN_BASE_URL: "${{ secrets.SIGN_BASE_URL }}-2"
 
 jobs:
-  window-placement:
-    name: window placement on two screens
-    runs-on: macos-26
-    timeout-minutes: 15
-    steps:
-      - name: Checkout source code
-        uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
-        with:
-          persist-credentials: false
-      - name: Place windows with the plugin's code
-        run: flutter/test/macos_placement/run.sh
-
   generate-bridge:
     uses: ./.github/workflows/bridge.yml
 
