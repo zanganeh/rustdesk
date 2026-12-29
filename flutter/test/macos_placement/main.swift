@@ -2,8 +2,23 @@
 // from FlutterWindow.swift by run.sh) and checks which screen they land on.
 import AppKit
 
+// Handles events like a running app, so that AppKit sees new screens.
 func pump(_ seconds: Double) {
-  RunLoop.main.run(until: Date(timeIntervalSinceNow: seconds))
+  let end = Date(timeIntervalSinceNow: seconds)
+  while Date() < end {
+    if let event = NSApp.nextEvent(
+      matching: .any, until: Date(timeIntervalSinceNow: 0.05), inMode: .default, dequeue: true)
+    {
+      NSApp.sendEvent(event)
+    }
+  }
+}
+
+func onlineDisplays() -> [CGDirectDisplayID] {
+  var ids = [CGDirectDisplayID](repeating: 0, count: 16)
+  var count: UInt32 = 0
+  CGGetOnlineDisplayList(16, &ids, &count)
+  return Array(ids.prefix(Int(count)))
 }
 
 func fail(_ message: String) -> Never {
@@ -26,6 +41,8 @@ func makeWindow() -> NSWindow {
 
 let app = NSApplication.shared
 app.setActivationPolicy(.regular)
+app.finishLaunching()
+print("displays before:", onlineDisplays().map { CGDisplayBounds($0) })
 
 let primary = CGMainDisplayID()
 let height = CGDisplayBounds(primary).height
@@ -45,7 +62,9 @@ let settings = CGVirtualDisplaySettings()
 settings.hiDPI = 0
 settings.modes = [CGVirtualDisplayMode(width: 2560, height: 1440, refreshRate: 60)!]
 guard display.apply(settings) else { fail("could not create the second screen") }
-pump(3)
+for _ in 0..<20 where NSScreen.screens.count < 2 { pump(1) }
+print("virtual display id:", display.displayID)
+print("displays after:", onlineDisplays().map { CGDisplayBounds($0) })
 guard NSScreen.screens.count >= 2 else { fail("the second screen did not appear") }
 if CGDisplayBounds(display.displayID).height == height {
   fail("both screens have the same height, so this test proves nothing")
