@@ -72,9 +72,9 @@ if CGDisplayBounds(display.displayID).height == height {
 
 // Give the second screen the keyboard focus. This is what breaks NSScreen.main.
 let focus = makeWindow()
-let second = NSScreen.screens.first { displayID($0) == display.displayID }!
-focus.setFrameOrigin(NSPoint(x: second.frame.midX, y: second.frame.midY))
 func focusSecondScreen() {
+  let second = NSScreen.screens.first { displayID($0) == display.displayID }!
+  focus.setFrameOrigin(NSPoint(x: second.frame.midX, y: second.frame.midY))
   focus.makeKeyAndOrderFront(nil)
   app.activate(ignoringOtherApps: true)
   pump(2)
@@ -82,8 +82,6 @@ func focusSecondScreen() {
     fail("could not focus the second screen, so this test proves nothing")
   }
 }
-focusSecondScreen()
-print("screens:", NSScreen.screens.map { $0.frame })
 
 func place(_ rect: NSRect) -> NSWindow {
   let window = makeWindow()
@@ -93,31 +91,54 @@ func place(_ rect: NSRect) -> NSWindow {
   return window
 }
 
+// Moves the second screen relative to the menu bar screen, which stays at (0, 0).
+func arrange(_ x: Int32, _ y: Int32) {
+  var config: CGDisplayConfigRef?
+  CGBeginDisplayConfiguration(&config)
+  CGConfigureDisplayOrigin(config, display.displayID, x, y)
+  if CGCompleteDisplayConfiguration(config, .forSession) != .success {
+    fail("could not move the second screen")
+  }
+  pump(3)
+  let origin = CGDisplayBounds(display.displayID).origin
+  if CGMainDisplayID() != primary || origin != CGPoint(x: Int(x), y: Int(y)) {
+    fail("the second screen is at \(origin), not (\(x), \(y))")
+  }
+}
+
 var ok = true
-for (name, id) in [("menu bar screen", primary), ("second screen", display.displayID)] {
-  // The same input as tryMoveToScreenAndSetFullscreen in common.dart.
-  let bounds = CGDisplayBounds(id)
-  let asked = NSRect(x: bounds.minX + 30, y: bounds.minY + 30, width: 600, height: 400)
+let width = CGDisplayBounds(primary).width
+for (layout, x, y) in [
+  ("beside", Int32(width), Int32(0)), ("above", 0, -1440), ("below", 0, Int32(height)),
+] {
+  arrange(x, y)
+  for (name, id) in [("menu bar screen", primary), ("second screen", display.displayID)] {
+    // The same input as tryMoveToScreenAndSetFullscreen in common.dart.
+    let bounds = CGDisplayBounds(id)
+    let asked = NSRect(x: bounds.minX + 30, y: bounds.minY + 30, width: 600, height: 400)
 
-  // RustDesk 1.5.5, for comparison only.
-  focusSecondScreen()
-  var old = asked
-  old.origin.y = NSScreen.main!.frame.height - asked.minY - asked.height
-  let oldWindow = place(old)
-  print("\(name), old code: asked y=\(old.minY), got \(oldWindow.frame), right screen: \(displayID(oldWindow.screen) == id)")
-  oldWindow.close()
+    // RustDesk 1.5.5, for comparison only.
+    focusSecondScreen()
+    var old = asked
+    old.origin.y = NSScreen.main!.frame.height - asked.minY - asked.height
+    let oldWindow = place(old)
+    print("\(layout), \(name), old: asked y=\(old.minY), got y=\(oldWindow.frame.minY), right screen: \(displayID(oldWindow.screen) == id)")
+    oldWindow.close()
 
-  // The same conversion as "setFrame" in FlutterMultiWindowPlugin.swift.
-  focusSecondScreen()
-  var rect = asked
-  rect.topLeft.x = rect.origin.x
-  rect.topLeft.y = rect.origin.y
-  let window = place(rect)
-  let onScreen = displayID(window.screen) == id
-  let exact = rect.minY == height - asked.minY - asked.height && window.frame == rect
-  print("\(name), new code: asked y=\(rect.minY), got \(window.frame), right screen: \(onScreen), exact: \(exact)")
-  ok = ok && onScreen && exact
-  window.close()
+    // The same conversion as "setFrame" in FlutterMultiWindowPlugin.swift.
+    focusSecondScreen()
+    var rect = asked
+    rect.topLeft.x = rect.origin.x
+    rect.topLeft.y = rect.origin.y
+    let window = place(rect)
+    let onScreen = displayID(window.screen) == id
+    // macOS may move a window down a little to keep it below the menu bar.
+    let close = rect.minY == height - asked.minY - asked.height
+      && abs(window.frame.minY - rect.minY) <= 10
+    print("\(layout), \(name), new: asked y=\(rect.minY), got y=\(window.frame.minY), right screen: \(onScreen)")
+    ok = ok && onScreen && close
+    window.close()
+  }
 }
 print(ok ? "PASS" : "FAIL")
 exit(ok ? 0 : 1)
